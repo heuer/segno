@@ -363,3 +363,15 @@ def test_email():
 
 if __name__ == '__main__':
     pytest.main([__file__])
+
+
+@pytest.mark.parametrize('lat,lng', [(0, 8), (46, 0), (0, 0), (0.0, -8.5), (-46.5, 0.0)])
+def test_vcard_data_zero_coordinates(lat, lng):
+    data = helpers.make_vcard_data('Doe;John', 'John Doe', lat=lat, lng=lng)
+    assert f'GEO:{lat};{lng}\r\n' in data
+
+
+@pytest.mark.parametrize('lat,lng', [(0, None), (None, 0)])
+def test_vcard_data_incomplete_zero_coordinates(lat, lng):
+    with pytest.raises(ValueError, match='Incomplete geo information'):
+        helpers.make_vcard_data('Doe;John', 'John Doe', lat=lat, lng=lng)
