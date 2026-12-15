@@ -34,6 +34,11 @@ _VCARD_ESCAPE = {
 }
 
 
+# The WIFI format (ZXing "Barcode Contents") requires escaping
+# ``\``, ``;``, ``,``, ``:`` and ``"`` -- like MECARD plus comma.
+_WIFI_ESCAPE = {**_MECARD_ESCAPE, ord(','): '\\,'}
+
+
 def _escape_mecard(s):
     """\
     Escapes ``\\``, ``;``, ``"`` and ``:`` in the provided string.
@@ -69,7 +74,7 @@ def make_wifi_data(ssid, password=None, security=None, hidden=False):
     :param bool hidden: Indicates if the network is hidden (default: ``False``)
     :rtype: str
     """
-    escape = _escape_mecard
+    escape = lambda s: str(s).translate(_WIFI_ESCAPE)
     data = 'WIFI:'
     if security:
         data += f'T:{security.upper() if security != "nopass" else security};'

@@ -40,6 +40,10 @@ def test_geo_data2():
                           ('WIFI:S:\\"foo\\;bar\\\\baz\\";;', '"foo;bar\\baz"', None, None, False),
                           ('WIFI:T:WPA2;S:\\"foo\\;bar\\\\baz\\";P:a\\:password;;',
                            '"foo;bar\\baz"', 'a:password', 'wpa2', False),
+                          # Commas in SSID/password must be escaped
+                          # (ZXing WIFI format), like semicolons.
+                          ('WIFI:T:WPA;S:my\\,net;P:p\\,ss\\;word;;',
+                           'my,net', 'p,ss;word', 'wpa', False),
                           ))
 def test_wifi_data(expected, ssid, password, security, hidden):
     data = helpers.make_wifi_data(ssid=ssid, password=password, security=security, hidden=hidden)
