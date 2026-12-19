@@ -274,6 +274,15 @@ def test_version_no_version():
     assert True not in res
 
 
+@pytest.mark.parametrize('version', [1, 7, 40])
+def test_upper_right_format_boundary(version):
+    matrix = encoder.encode('A', version=version, micro=False).matrix
+    size = len(matrix)
+    row = list(utils.matrix_iter_verbose(matrix, (size, size), border=0))[8]
+    assert row[-9] in (consts.TYPE_DATA_LIGHT, consts.TYPE_DATA_DARK)
+    assert all(val in (consts.TYPE_FORMAT_LIGHT, consts.TYPE_FORMAT_DARK) for val in row[-8:])
+
+
 def test_format_dark_qr():
     code = encoder.encode('A', micro=False)
     matrix = code.matrix
