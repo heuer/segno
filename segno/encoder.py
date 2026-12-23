@@ -1023,6 +1023,10 @@ def make_segment(data, mode, encoding=None):
     # appropriate mode and the encoder throws an exception
     # if "user provided mode" < "found mode"
     guessed_mode = find_mode(segment_data) if segment_mode != consts.MODE_BYTE else consts.MODE_BYTE
+    # Text in another encoding may look like Kanji, for example "ça" in ISO/IEC 8859-1
+    if guessed_mode == consts.MODE_KANJI and isinstance(data, str) \
+            and codecs.lookup(segment_encoding).name not in consts.KANJI_CODECS:
+        guessed_mode = consts.MODE_BYTE
     if segment_mode is not None:
         # Check if user provided mode is applicable for the given segment_data
         if segment_mode < guessed_mode:

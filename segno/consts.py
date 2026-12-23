@@ -76,6 +76,8 @@ ERROR_LEVEL_TO_MICRO_MAPPING = {
 
 DEFAULT_BYTE_ENCODING = 'iso-8859-1'
 KANJI_ENCODING = 'shift_jis'
+# Shift_JIS and its variants (the names of the Python codecs)
+KANJI_CODECS = ('shift_jis', 'cp932', 'shift_jisx0213', 'shift_jis_2004')
 HANZI_ENCODING = 'gb2312'
 
 MODE_MAPPING = {

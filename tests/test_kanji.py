@@ -60,5 +60,21 @@ def test_encode_kanji_byte2():
     assert 2 == segment.char_count
 
 
+@pytest.mark.parametrize('data, encoding', [('ça', None),
+                                            ('épée', None),
+                                            ('ça', 'latin1'),
+                                            ('かな', 'utf-8')])
+def test_other_encoding_is_not_kanji(data, encoding):
+    # The bytes are in the range of Shift_JIS, but mean something else there
+    qr = segno.make(data, encoding=encoding)
+    assert 'byte' == qr.mode
+
+
+@pytest.mark.parametrize('encoding', [None, 'shift_jis', 'Shift-JIS', 'sjis', 'cp932'])
+def test_kanji_encodings(encoding):
+    qr = segno.make('漢字', encoding=encoding)
+    assert 'kanji' == qr.mode
+
+
 if __name__ == '__main__':
     pytest.main([__file__])
