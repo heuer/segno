@@ -345,6 +345,10 @@ def test_email_data():
     data = helpers.make_make_email_data('me@example.org', subject='A subject',
                                         body='Hellöö')
     assert 'mailto:me@example.org?subject=A%20subject&body=Hell%C3%B6%C3%B6' == data
+    data = helpers.make_make_email_data('me@example.org', body='Order A-17')
+    assert 'mailto:me@example.org?body=Order%20A-17' == data
+    data = helpers.make_make_email_data('me@example.org', cc='you@example.org', body='Body')
+    assert 'mailto:me@example.org?cc=you@example.org&body=Body' == data
 
 
 def test_email_data_illegal():
