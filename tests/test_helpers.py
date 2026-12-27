@@ -363,3 +363,28 @@ def test_email():
 
 if __name__ == '__main__':
     pytest.main([__file__])
+
+
+@pytest.mark.parametrize(
+    'lat, lng',
+    [
+        (float('nan'), 0.0),
+        (0.0, float('nan')),
+        (float('inf'), 0.0),
+        (float('-inf'), 0.0),
+        (0.0, float('inf')),
+        (0.0, float('-inf')),
+        (90.1, 0.0),
+        (-90.1, 0.0),
+        (0.0, 180.1),
+        (0.0, -180.1),
+    ],
+)
+def test_geo_invalid_coordinates(lat, lng):
+    with pytest.raises(ValueError):
+        helpers.make_geo_data(lat, lng)
+
+
+@pytest.mark.parametrize('lat, lng, expected', [(90, 180, 'geo:90,180'), (-90, -180, 'geo:-90,-180'), (0, 0, 'geo:0,0')])
+def test_geo_coordinate_bounds(lat, lng, expected):
+    assert helpers.make_geo_data(lat, lng) == expected
