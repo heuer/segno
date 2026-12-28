@@ -14,6 +14,7 @@ To create a (Micro) QR code which should use a specific error correction level
 or version etc., use the "_data" factory functions which return a string which
 can be used as input for :py:func:`segno.make()`.
 """
+import math
 import re
 import decimal
 import segno
@@ -440,6 +441,11 @@ def make_geo_data(lat, lng):
     :param float lng: Longitude
     :rtype: str
     """
+    if not math.isfinite(lat) or not -90 <= lat <= 90:
+        raise ValueError(f'Invalid latitude: {lat!r}')
+    if not math.isfinite(lng) or not -180 <= lng <= 180:
+        raise ValueError(f'Invalid longitude: {lng!r}')
+
     def float_to_str(f):
         return f'{f:.8f}'.rstrip('0').rstrip('.')
 
