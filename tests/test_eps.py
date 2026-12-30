@@ -59,6 +59,14 @@ def test_color():
     assert 'setrgbcolor' in out.getvalue()
 
 
+def test_color_channel_value_one():
+    # A channel value of 1 (out of 255) must not become full intensity
+    qr = segno.make_qr('test')
+    out = io.StringIO()
+    qr.save(out, kind='eps', dark='#010101')
+    assert '0.003922 0.003922 0.003922 setrgbcolor' in out.getvalue()
+
+
 def test_color_omit_black():
     qr = segno.make_qr('test')
     out = io.StringIO()
