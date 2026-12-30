@@ -91,6 +91,16 @@ def test_stokecolor_set():
     assert 'RG' in graphic
 
 
+def test_strokecolor_channel_value_one():
+    # A channel value of 1 (out of 255) must not become full intensity
+    qr = segno.make_qr('test')
+    out = io.BytesIO()
+    qr.save(out, kind='pdf', dark='#010101', compresslevel=0)
+    graphic = _find_graphic(out)
+    assert graphic.startswith(
+        '0.00392156862745098 0.00392156862745098 0.00392156862745098 RG')
+
+
 def test_illegal_color_float():
     color = (.1, 1.1, .1)
     qr = segno.make_qr('test')
