@@ -12,7 +12,7 @@ DOES NOT belong to the public API.
 "QR Code" and "Micro QR Code" are registered trademarks of DENSO WAVE INCORPORATED.
 """
 from operator import itemgetter, gt, lt, xor
-from functools import partial, reduce
+from functools import lru_cache, partial, reduce
 from itertools import islice, chain, product
 import re
 import math
@@ -617,6 +617,42 @@ def find_and_apply_best_mask(matrix, width, height, proposed_mask=None):
         is_better = gt
         best_score = -1
         eval_mask = evaluate_micro_mask
+    modules = int.from_bytes(b''.join(matrix), 'big')
+    # If the user supplied a mask pattern, the evaluation step is skipped
+    if proposed_mask is not None:
+        return proposed_mask, _int_to_matrix(modules ^ _make_mask(width, height, proposed_mask), width, height)
+
+    best_matrix = None
+    for mask_number in range(len(get_data_mask_functions(is_micro))):
+        m = _int_to_matrix(modules ^ _make_mask(width, height, mask_number), width, height)
+        # NOTE: DO NOT add format / version info in advance of evaluation
+        # See ISO/IEC 18004:2015(E) -- 7.8. Data masking (page 50)
+        score = eval_mask(m, width, height)
+        if is_better(score, best_score):
+            best_score = score
+            best_pattern = mask_number
+            best_matrix = m
+    return best_pattern, best_matrix
+
+
+def _int_to_matrix(modules, width, height):
+    """\
+    Returns the matrix for the provided integer, which has one byte per module.
+    """
+    flat = modules.to_bytes(width * height, 'big')
+    return tuple(bytearray(flat[i:i + width]) for i in range(0, width * height, width))
+
+
+@lru_cache(maxsize=64)
+def _make_mask(width, height, mask_number):
+    """\
+    Returns the modules which are inverted by the mask as integer with one byte
+    per module.
+
+    The result depends on the size of the symbol only. The cache keeps the masks
+    of eight symbol sizes.
+    """
+    is_micro = width == height and width < 21
     # Matrix to check if a module belongs to the encoding region
     # or to the function patterns
     function_matrix = make_matrix(width, height)
@@ -628,25 +664,9 @@ def find_and_apply_best_mask(matrix, width, height, proposed_mask=None):
     def is_encoding_region(i, j):
         return function_matrix[i][j] > 0x1
 
-    mask_patterns = get_data_mask_functions(is_micro)
-    # If the user supplied a mask pattern, the evaluation step is skipped
-    if proposed_mask is not None:
-        apply_mask(matrix, mask_patterns[proposed_mask], width, height,
-                   is_encoding_region)
-        return proposed_mask, matrix
-
-    best_matrix = None
-    for mask_number, mask_pattern in enumerate(mask_patterns):
-        m = [ba[:] for ba in matrix]
-        apply_mask(m, mask_pattern, width, height, is_encoding_region)
-        # NOTE: DO NOT add format / version info in advance of evaluation
-        # See ISO/IEC 18004:2015(E) -- 7.8. Data masking (page 50)
-        score = eval_mask(m, width, height)
-        if is_better(score, best_score):
-            best_score = score
-            best_pattern = mask_number
-            best_matrix = tuple(m)
-    return best_pattern, best_matrix
+    mask = tuple(bytearray(width) for _ in range(height))
+    apply_mask(mask, get_data_mask_functions(is_micro)[mask_number], width, height, is_encoding_region)
+    return int.from_bytes(b''.join(mask), 'big')
 
 
 def apply_mask(matrix, mask_pattern, width, height, is_encoding_region):
@@ -682,6 +702,16 @@ def evaluate_mask(matrix, width, height):
     return sum(mask_scores(matrix, width, height))
 
 
+# Represents light modules outside of the symbol. The value differs from 0x0,
+# otherwise it would extend a run of light modules (N1)
+_QUIET_ZONE = b'\x02' * 4
+# Five or more adjacent modules in same color
+_N1_PATTERN = re.compile(br'\x00{5,}|\x01{5,}')
+# dark:light:dark:light:dark (1:1:3:1:1), preceded or followed by 4 light modules
+_N3_PATTERN = re.compile(br'\x01\x00\x01\x01\x01\x00\x01'
+                         br'(?:(?<=[\x00\x02]{4}\x01\x00\x01\x01\x01\x00\x01)|(?=[\x00\x02]{4}))')
+
+
 def mask_scores(matrix, width, height):
     """\
     Returns the penalty score features of the matrix.
@@ -713,79 +743,27 @@ def mask_scores(matrix, width, height):
     :param matrix_size: The width (or height) of the matrix.
     :return tuple: A tuple of penalty scores (ints): ``(n1, n2, n3, n4)``.
     """  # noqa: RUF002
-    n3_pattern = bytearray((0x1, 0x0, 0x1, 0x1, 0x1, 0x0, 0x1))
-
-    def n3_pattern_occurrences(seq):
-        count = 0
-        idx = seq.find(n3_pattern)
-        while idx != -1:
-            offset = idx + 7
-            if idx in (0, qr_size - 7) \
-                    or not any(seq[max(idx - 4, 0):min(idx, qr_size)]) \
-                    or not any(seq[max(offset, 0):min(offset + 4, qr_size)]):
-                count += 40  # N3 = 40
-            else:
-                # Found no / not enough light modules, start at next possible
-                # match:
-                #                   v
-                # dark light dark dark dark light dark
-                #                   ^
-                offset = idx + 4
-            idx = seq.find(n3_pattern, offset)
-        return count
-
-    score_n1 = 0
-    score_n2 = 0
-    score_n3 = 0
     assert width == height
-    qr_size = width
-    qr_module_range = range(qr_size)
-    dark_module_counter = 0
-    last_row = None
-    # Collects the bytes column-wise (required to calculate score N3)
-    n3_column = bytearray(qr_size)
-    for i in qr_module_range:
-        row = matrix[i]
-        row_prev_bit = -1
-        col_prev_bit = -1
-        # N1
-        n1_row_counter = 0
-        n1_col_counter = 0
-        for j in qr_module_range:
-            row_current_bit = row[j]
-            col_current_bit = matrix[j][i]
-            n3_column[j] = col_current_bit
-            dark_module_counter += row_current_bit
-            # N1 -- row-wise
-            if row_current_bit == row_prev_bit:
-                n1_row_counter += 1
-            else:
-                if n1_row_counter >= 5:
-                    score_n1 += n1_row_counter - 2
-                n1_row_counter = 1
-            # N1 -- col-wise
-            if col_current_bit == col_prev_bit:
-                n1_col_counter += 1
-            else:
-                if n1_col_counter >= 5:
-                    score_n1 += n1_col_counter - 2
-                n1_col_counter = 1
-            # N2
-            if last_row and j and row_current_bit == row_prev_bit == last_row[j] == last_row[j - 1]:
-                score_n2 += 3
-            row_prev_bit = row_current_bit
-            col_prev_bit = col_current_bit
-        last_row = row
-        # N3
-        score_n3 += n3_pattern_occurrences(row)
-        score_n3 += n3_pattern_occurrences(n3_column)
-        # N1
-        if n1_row_counter >= 5:
-            score_n1 += n1_row_counter - 2
-        if n1_col_counter >= 5:
-            score_n1 += n1_col_counter - 2
+    area = width * height
+    flat = b''.join(matrix)
+    rows = [flat[i:i + width] for i in range(0, area, width)]
+    columns = [flat[i::width] for i in range(width)]
+    # All rows and columns, separated (and surrounded) by a quiet zone
+    lines = _QUIET_ZONE.join([b'', *rows, *columns, b''])
+    # N1
+    score_n1 = sum(len(run) - 2 for run in _N1_PATTERN.findall(lines))
+    # N2: Compare all modules with their left and upper neighbour at once
+    modules = int.from_bytes(flat, 'big')
+    row_bits = 8 * width
+    has_left_neighbour = int.from_bytes((b'\x00' + b'\x01' * (width - 1)) * height, 'big')
+    eq_left = ~(modules ^ (modules >> 8)) & has_left_neighbour
+    eq_above = ~(modules ^ (modules >> row_bits))
+    blocks = eq_left & (eq_left >> row_bits) & eq_above
+    score_n2 = 3 * blocks.to_bytes(area, 'big').count(1)
+    # N3
+    score_n3 = 40 * len(_N3_PATTERN.findall(lines))
     # N4
-    percent = float(dark_module_counter) / (qr_size ** 2)
+    percent = float(flat.count(1)) / area
     score_n4 = 10 * int(abs(percent * 100 - 50) / 5)  # N4 = 10
     return score_n1, score_n2, score_n3, score_n4
 
